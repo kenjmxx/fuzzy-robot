@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # FlareSolverr for Cloudflare bypass
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      - LOG_LEVEL=info
+      - LOG_HTML=false
+      - CAPTCHA_SOLVER=none
+      - TZ=UTC
+    ports:
+      - "8191:8191"
+    restart: unless-stopped
+
+  # HLTV Parser application
+  hltv-parser:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hltv-parser
+    depends_on:
+      - flaresolverr
+    environment:
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      - FLARESOLVERR_TIMEOUT=60000
+      - REQUEST_DELAY_MIN=2.0
+      - REQUEST_DELAY_MAX=5.0
+      - MAX_CONCURRENT_REQUESTS=5
+      - MAX_RETRIES=3
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - TARGET_YEAR=2025
+      - BATCH_SIZE=100
+    volumes:
+      - ./exports:/app/exports
+      - ./logs:/app/logs
+      - ./failed_matches.log:/app/failed_matches.log
+    restart: "no"
+    command: ["pipeline"]
+
+  # Worker for continuous scraping (optional)
+  hltv-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hltv-worker
+    depends_on:
+      - flaresolverr
+    environment:
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      - FLARESOLVERR_TIMEOUT=60000
+      - REQUEST_DELAY_MIN=2.0
+      - REQUEST_DELAY_MAX=5.0
+      - MAX_CONCURRENT_REQUESTS=3
+      - MAX_RETRIES=3
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - TARGET_YEAR=2025
+      - BATCH_SIZE=50
+    volumes:
+      - ./exports:/app/exports
+      - ./logs:/app/logs
+    profiles:
+      - worker
+    restart: unless-stopped
+    command: ["matches", "--batch", "50"]
+
+networks:
+  default:
+    name: hltv-parser-network
